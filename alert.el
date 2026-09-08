@@ -189,6 +189,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'subr-x)
 (require 'gntp nil t)
 (eval-when-compile
   ;; if not available, silence the byte compiler
@@ -204,7 +205,6 @@
 (declare-function x-window-property "xfns.c")
 (declare-function notifications-notify "notifications")
 (declare-function notifications-close-notification "notifications")
-(declare-function do-applescript "nsfns.m")
 
 ;; Functions generated dynamically by log4e:deflogger
 (declare-function alert--log-set-level "alert")
@@ -894,19 +894,23 @@ From https://github.com/julienXX/terminal-notifier."
                     :notifier #'alert-notifier-notify)
 
 (defun alert-osx-notifier-notify (info)
-  (apply #'call-process "osascript" nil nil nil "-e"
-         (list (format "display notification %S with title %S"
-                       (plist-get info :message)
-                       (plist-get info :title))))
+  "Display the macOS notification described by INFO asynchronously."
+  (make-process
+   :name "alert-osx-notifier"
+   :command (list "osascript" "-e"
+                  (format "display notification %S with title %S"
+                          (plist-get info :message)
+                          (plist-get info :title)))
+   :connection-type 'pipe
+   :noquery t
+   :sentinel #'alert-osx-notifier-sentinel)
   (alert-message-notify info))
 
-(when (fboundp 'do-applescript)
-  ;; Use built-in AppleScript support when possible.
-  (defun alert-osx-notifier-notify (info)
-    (do-applescript (format "display notification %S with title %S"
-                            (plist-get info :message)
-                            (plist-get info :title)))
-    (alert-message-notify info)))
+(defun alert-osx-notifier-sentinel (process event)
+  "Report a failed notification PROCESS using its status EVENT."
+  (when (and (memq (process-status process) '(exit signal))
+             (not (zerop (process-exit-status process))))
+    (message "macOS notification failed: %s" (string-trim event))))
 
 (alert-define-style 'osx-notifier :title "Notify using native OSX notification" :notifier #'alert-osx-notifier-notify)
 
