@@ -11,6 +11,48 @@
 (require 'ert)
 (require 'alert)
 
+(ert-deftest alert-test-osx-notifier-is-asynchronous ()
+  "Native notifications must not wait for AppleScript to return."
+  (let ((native-comp-enable-subr-trampolines nil) options logged)
+    (cl-letf (((symbol-function 'make-process)
+               (lambda (&rest args) (setq options args)))
+              ((symbol-function 'call-process)
+               (lambda (&rest _) (ert-fail "Synchronous notification")))
+              ((symbol-function 'do-applescript)
+               (lambda (&rest _) (ert-fail "Synchronous AppleScript")))
+              ((symbol-function 'alert-message-notify)
+               (lambda (info) (setq logged info))))
+      (alert-osx-notifier-notify '(:title "Ready" :message "Waiting")))
+    (should (equal (plist-get options :command)
+                   '("osascript" "-e"
+                     "display notification \"Waiting\" with title \"Ready\"")))
+    (should (plist-get options :noquery))
+    (should (eq (plist-get options :connection-type) 'pipe))
+    (should (equal logged '(:title "Ready" :message "Waiting")))))
+
+(ert-deftest alert-test-osx-notifier-returns-before-child-exits ()
+  "A slow notification child must not block notification dispatch."
+  (let ((native-comp-enable-subr-trampolines nil)
+        (spawn (symbol-function 'make-process))
+        (alert-default-style 'osx-notifier)
+        (alert-user-configuration nil)
+        (alert-internal-configuration nil)
+        (alert-log-messages nil)
+        (alert-hide-all-notifications nil)
+        child)
+    (unwind-protect
+        (cl-letf (((symbol-function 'make-process)
+                   (lambda (&rest options)
+                     (setq child
+                           (apply spawn
+                                  (plist-put options :command
+                                             '("/bin/sleep" "1")))))))
+          (alert "Slow notification" :title "Test")
+          (should (process-live-p child)))
+      (when (and child (process-live-p child))
+        (set-process-sentinel child #'ignore)
+        (delete-process child)))))
+
 (ert-deftest alert-test-define-style ()
   "Test that `alert-define-style' registers a new style."
   (let ((alert-styles nil))
