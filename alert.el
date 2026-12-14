@@ -894,19 +894,14 @@ From https://github.com/julienXX/terminal-notifier."
                     :notifier #'alert-notifier-notify)
 
 (defun alert-osx-notifier-notify (info)
-  (apply #'call-process "osascript" nil nil nil "-e"
-         (list (format "display notification %S with title %S"
-                       (plist-get info :message)
-                       (plist-get info :title))))
+  "Display the macOS notification described by INFO."
+  (let ((script (format "display notification %S with title %S"
+                        (plist-get info :message)
+                        (plist-get info :title))))
+    (if (fboundp 'do-applescript)
+        (do-applescript script)
+      (call-process "osascript" nil nil nil "-e" script)))
   (alert-message-notify info))
-
-(when (fboundp 'do-applescript)
-  ;; Use built-in AppleScript support when possible.
-  (defun alert-osx-notifier-notify (info)
-    (do-applescript (format "display notification %S with title %S"
-                            (plist-get info :message)
-                            (plist-get info :title)))
-    (alert-message-notify info)))
 
 (alert-define-style 'osx-notifier :title "Notify using native OSX notification" :notifier #'alert-osx-notifier-notify)
 
